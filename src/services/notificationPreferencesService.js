@@ -284,14 +284,18 @@ async function updateConfiguration(entrepriseId, body, userId) {
               delete routing[service][category][id];
               continue;
             }
-            if (!isObject(route) || Object.keys(route).some(key => !['mode', 'email', 'in_app', 'events', 'comments'].includes(key))
+            if (!isObject(route) || Object.keys(route).some(key => !['mode', 'email', 'in_app', 'events', 'comments', 'justificatif'].includes(key))
               || (route.mode === undefined
-                ? route.email !== undefined || route.in_app !== undefined || route.comments === undefined && route.events === undefined
+                ? route.email !== undefined || route.in_app !== undefined || route.comments === undefined && route.events === undefined && route.justificatif === undefined
                 : !['none', 'information', 'workflow'].includes(route.mode)
                   || typeof route.email !== 'boolean' || typeof route.in_app !== 'boolean')
               || category !== 'conges' && route.mode === 'workflow') throw invalid('Choix du responsable invalide.');
             if (route.mode === 'workflow' && !route.email && !route.in_app) throw invalid('Gardez au moins un canal pour le responsable qui traite les demandes.');
             if (route.comments !== undefined && typeof route.comments !== 'boolean') throw invalid('Le droit de lecture des commentaires doit être un booléen.');
+            if (route.justificatif !== undefined
+              && (category !== 'maladie' || typeof route.justificatif !== 'boolean')) {
+              throw invalid('Le droit de réception des justificatifs est réservé aux arrêts maladie et doit être un booléen.');
+            }
             if (route.events !== undefined && (!isObject(route.events) || Object.entries(route.events).some(([group, enabled]) =>
               !['creation', 'modification', 'suppression'].includes(group) || typeof enabled !== 'boolean'))) {
               throw invalid('Groupes de notifications invalides.');

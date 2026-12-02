@@ -5,7 +5,7 @@ const { Op } = require('sequelize');
 const { formatDateFR } = require('../utils/dateFormatter');
 const sanitizeHtml = require('sanitize-html');
 const { getLeaveRules, canManagerViewAllAbsences } = require('./politiqueConges');
-const { resolveManagerDelivery, getManagerAbsenceScope } = require('./managerCrossServicePolicy');
+const { resolveManagerDelivery, getManagerAbsenceScope, getNamedRoute } = require('./managerCrossServicePolicy');
 const notificationService = require('./notificationService');
 const { notifyConfiguredManagerEvent, notifyAdminsInformationEvent, notifyConfiguredOwnerEvent } = require('./managerEventNotificationService');
 const { wrapWorkflow, prepareRecipient } = require('./businessNotificationContext');
@@ -88,6 +88,8 @@ async function notifyAbsenceCreated(absence, entreprise_id, attachment = null) {
     }
 
     for (const admin of admins) {
+      const route = getNamedRoute(rules, employe?.service, absence.type_absence, admin.id);
+      const canReceiveJustificatif = absence.type_absence !== 'maladie' || route?.justificatif !== false;
       const commentaire = canReadComments(entreprise?.parametres?.notifications, admin, absence.type_absence, absence.utilisateur_id, rules, employe?.service)
         ? absence.commentaire : null;
       if (admin.email) {
@@ -98,26 +100,31 @@ async function notifyAbsenceCreated(absence, entreprise_id, attachment = null) {
           {
             ...base,
             commentaire,
+            justificatif_row_html: canReceiveJustificatif ? justificatifRowHtml : '',
             notification_mode: 'information',
-            content: `<p>Nouvelle absence déclarée par ${esc(employe?.prenom)} ${esc(employe?.nom)} (${esc(employe?.email)}) du ${formatDateFR(absence.date_debut)} au ${formatDateFR(absence.date_fin)}.<br>Type : ${esc(typeLibelle)}${commentaire ? `<br>Commentaire : ${esc(commentaire)}` : ''}${hasJustificatif ? `<br>Justificatif joint : ${esc(justificatifText)}` : ''}</p>`,
+            content: `<p>Nouvelle absence déclarée par ${esc(employe?.prenom)} ${esc(employe?.nom)} (${esc(employe?.email)}) du ${formatDateFR(absence.date_debut)} au ${formatDateFR(absence.date_fin)}.<br>Type : ${esc(typeLibelle)}${commentaire ? `<br>Commentaire : ${esc(commentaire)}` : ''}${canReceiveJustificatif && hasJustificatif ? `<br>Justificatif joint : ${esc(justificatifText)}` : ''}</p>`,
           },
-          ...(attachment ? [[attachment]] : [])
+          ...(attachment && canReceiveJustificatif ? [[attachment]] : [])
         ));
       }
       recipients.push(notificationService.creerNotification({
         entreprise_id, utilisateur_id: admin.id, type: 'absence_declaree',
         notification_mode: 'information', url: '/absences/equipe',
-        message: `${employe?.prenom || ''} ${employe?.nom || ''} a déclaré une ${absence.type_absence === 'maladie' ? 'absence maladie' : 'absence exceptionnelle'} du ${formatDateFR(absence.date_debut)} au ${formatDateFR(absence.date_fin)}${hasJustificatif ? ' (avec justificatif)' : ''}.`,
+        message: `${employe?.prenom || ''} ${employe?.nom || ''} a déclaré une ${absence.type_absence === 'maladie' ? 'absence maladie' : 'absence exceptionnelle'} du ${formatDateFR(absence.date_debut)} au ${formatDateFR(absence.date_fin)}${canReceiveJustificatif && hasJustificatif ? ' (avec justificatif)' : ''}.`,
       }));
     }
 
     for (const { manager, delivery } of managers) {
+      const route = getNamedRoute(rules, employe?.service, absence.type_absence, manager.id);
+      const canReceiveJustificatif = delivery.canView && (absence.type_absence === 'maladie'
+        ? route?.justificatif ?? delivery.local
+        : delivery.local);
       const commentaire = delivery.canView
         && canReadComments(entreprise?.parametres?.notifications, manager, absence.type_absence, absence.utilisateur_id, rules, employe?.service)
         ? absence.commentaire : null;
       if (delivery.email && manager.email) {
-        const managerAttachments = delivery.local && attachment ? [attachment] : [];
-        const managerJustificatifHtml = delivery.local ? justificatifRowHtml : '';
+        const managerAttachments = canReceiveJustificatif && attachment ? [attachment] : [];
+        const managerJustificatifHtml = canReceiveJustificatif ? justificatifRowHtml : '';
         recipients.push(emailService.sendEmail(
           manager.email,
           manager.service === employe?.service ? 'Nouvelle absence dans votre équipe' : 'Nouvelle absence dans un autre service',
@@ -127,7 +134,7 @@ async function notifyAbsenceCreated(absence, entreprise_id, attachment = null) {
             justificatif_row_html: managerJustificatifHtml,
             notification_mode: delivery.local ? undefined : 'information',
             commentaire,
-            content: `<p>Nouvelle absence déclarée par ${esc(employe?.prenom)} ${esc(employe?.nom)} (${esc(employe?.email)}) du ${formatDateFR(absence.date_debut)} au ${formatDateFR(absence.date_fin)}.<br>Type : ${esc(typeLibelle)}${commentaire ? `<br>Commentaire : ${esc(commentaire)}` : ''}${delivery.local && hasJustificatif ? `<br>Justificatif : ${esc(justificatifText)}` : ''}${delivery.local ? '' : '<br>Pour information : cette absence est enregistrée immédiatement, sans validation obligatoire.'}</p>`,
+            content: `<p>Nouvelle absence déclarée par ${esc(employe?.prenom)} ${esc(employe?.nom)} (${esc(employe?.email)}) du ${formatDateFR(absence.date_debut)} au ${formatDateFR(absence.date_fin)}.<br>Type : ${esc(typeLibelle)}${commentaire ? `<br>Commentaire : ${esc(commentaire)}` : ''}${canReceiveJustificatif && hasJustificatif ? `<br>Justificatif : ${esc(justificatifText)}` : ''}${delivery.local ? '' : '<br>Pour information : cette absence est enregistrée immédiatement, sans validation obligatoire.'}</p>`,
           },
           ...(managerAttachments.length > 0 ? [managerAttachments] : [])
         ));
@@ -143,7 +150,7 @@ async function notifyAbsenceCreated(absence, entreprise_id, attachment = null) {
           utilisateur_id: manager.id,
           type: 'absence_declaree',
           delivery: delivery.local ? { ...delivery, in_app: false } : delivery,
-          message: `${employe?.prenom || ''} ${employe?.nom || ''} a déclaré une ${absence.type_absence === 'maladie' ? 'absence maladie' : 'absence exceptionnelle'} du ${formatDateFR(absence.date_debut)} au ${formatDateFR(absence.date_fin)}${hasJustificatif ? ' (avec justificatif)' : ''}.`,
+          message: `${employe?.prenom || ''} ${employe?.nom || ''} a déclaré une ${absence.type_absence === 'maladie' ? 'absence maladie' : 'absence exceptionnelle'} du ${formatDateFR(absence.date_debut)} au ${formatDateFR(absence.date_fin)}${canReceiveJustificatif && hasJustificatif ? ' (avec justificatif)' : ''}.`,
           url: '/absences/equipe',
         }));
       }

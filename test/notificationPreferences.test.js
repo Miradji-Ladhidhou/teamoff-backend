@@ -833,6 +833,21 @@ test.each(['absence_exceptionnelle', 'maladie'])('routage %s : suivi interservic
   expect(absence.statut).toBe('signalée');
 });
 
+test('la réception des justificatifs se règle uniquement pour les arrêts maladie', async () => {
+  await preferences.updateConfiguration(ctx.entreprise.id, { routing: { RH: { maladie: {
+    [ctx.manager.id]: { justificatif: false },
+  } } } }, ctx.admin.id);
+  expect((await preferences.getConfiguration(ctx.entreprise.id)).routing.RH.maladie[ctx.manager.id])
+    .toEqual({ justificatif: false });
+
+  await expect(preferences.updateConfiguration(ctx.entreprise.id, { routing: { RH: { conges: {
+    [ctx.manager.id]: { justificatif: false },
+  } } } }, ctx.admin.id)).rejects.toMatchObject({ status: 400 });
+  await expect(preferences.updateConfiguration(ctx.entreprise.id, { routing: { RH: { maladie: {
+    [ctx.manager.id]: { justificatif: 'oui' },
+  } } } }, ctx.admin.id)).rejects.toMatchObject({ status: 400 });
+});
+
 test('la validation du routage refuse les services et modes inconnus sans sauvegarde partielle', async () => {
   const api = `/api/notifications/configuration/${ctx.entreprise.id}`;
   const auth = { Authorization: `Bearer ${generateToken(ctx.admin)}` };

@@ -92,6 +92,7 @@ beforeAll(async () => {
     statut: 'actif',
     service: 'IT',
   });
+
 });
 
 afterAll(async () => {
@@ -102,7 +103,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   emailService.sendEmail.mockClear();
-  await ent.update({ politique_conges: {} });
+  await ent.update({ politique_conges: {}, parametres: {} });
 });
 
 // Crée une fausse absence (sans toucher la DB pour simplifier le test unitaire)
@@ -214,6 +215,53 @@ describe('Canaux d’absence indépendants', () => {
     emailService.sendEmail.mockClear();
     await notifyAbsenceCreated(fakeAbsence(empRH.id), ent.id);
     expect(emailService.sendEmail.mock.calls.map(([to]) => to)).not.toContain(mgrIT.email);
+  });
+});
+
+describe('Réception des justificatifs médicaux', () => {
+  it('n’inclut pas le justificatif aux emails et notifications des responsables désactivés', async () => {
+    const hash = await bcrypt.hash('Test1234!', 10);
+    const admin = await Utilisateur.create({
+      entreprise_id: ent.id,
+      prenom: 'Admin',
+      nom: 'RH67',
+      email: `admin.rh.67.${TS}@test.internal`,
+      role: 'admin_entreprise',
+      password_hash: hash,
+      statut: 'actif',
+      service: 'RH',
+    });
+    const attachment = {
+      filename: 'arret_maladie.pdf',
+      content: Buffer.from('document médical'),
+      contentType: 'application/pdf',
+    };
+    try {
+      await ent.update({
+        politique_conges: { notification_routing: { RH: { maladie: {
+          [admin.id]: { justificatif: false },
+          [mgrRH.id]: { justificatif: false },
+          [mgrIT.id]: { mode: 'information', email: true, in_app: false, justificatif: true },
+        } } } },
+      });
+
+      await notifyAbsenceCreated({
+        ...fakeAbsence(empRH.id),
+        type_absence: 'maladie',
+        justificatif: 'arret_maladie.pdf',
+        justificatif_metadata: { nom_original: 'arret_maladie.pdf' },
+      }, ent.id, attachment);
+
+      for (const recipient of [admin, mgrRH, mgrIT]) {
+        const email = emailService.sendEmail.mock.calls.find(([to]) => to === recipient.email);
+        expect(email).toBeDefined();
+        expect(email).toHaveLength(4);
+        expect(email[3].content).not.toContain('arret_maladie.pdf');
+        expect(email[3].justificatif_row_html).toBe('');
+      }
+    } finally {
+      await admin.destroy();
+    }
   });
 });
 
