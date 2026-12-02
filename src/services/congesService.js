@@ -3448,27 +3448,25 @@ async function tryActivateReservations(utilisateurId, congeTypeId, annee) {
         const leaveRules = getEffectiveLeaveRules(baseLeaveRules, employe?.service || null);
         const employeNom = `${employe?.prenom || ''} ${employe?.nom || ''}`.trim();
 
-        if (leaveRules.approval_workflow === 'auto') {
-          if (budget < jours) {
-            const solde_manquant = Number((jours - budget).toFixed(2));
-            results.still_pending.push({
-              conge_id: conge.id,
-              date_debut: formatDateFR(conge.date_debut),
-              date_fin: formatDateFR(conge.date_fin),
-              jours,
-              solde_manquant,
-            });
-            logger.info(`[try-activate] ${conge.id} — budget insuffisant (budget=${budget.toFixed(2)}, requis=${jours})`);
-            await auditConge.skipped(conge, {
-              jours,
-              budget: Number(budget.toFixed(2)),
-              solde_manquant,
-              annee: getCongeCompteurAnnee(conge),
-            });
-            continue;
-          }
-          budget -= jours;
+        if (budget < jours) {
+          const solde_manquant = Number((jours - budget).toFixed(2));
+          results.still_pending.push({
+            conge_id: conge.id,
+            date_debut: formatDateFR(conge.date_debut),
+            date_fin: formatDateFR(conge.date_fin),
+            jours,
+            solde_manquant,
+          });
+          logger.info(`[try-activate] ${conge.id} — budget insuffisant (budget=${budget.toFixed(2)}, requis=${jours})`);
+          await auditConge.skipped(conge, {
+            jours,
+            budget: Number(budget.toFixed(2)),
+            solde_manquant,
+            annee: getCongeCompteurAnnee(conge),
+          });
+          continue;
         }
+        budget -= jours;
 
         // M-2 : chevauchement propre — tout statut non refusé bloque (symétrique avec creerConge).
         // Pour 'reserve' : on exclut le même conge_type_id car le traitement FIFO de ce batch
@@ -3488,7 +3486,7 @@ async function tryActivateReservations(utilisateurId, congeTypeId, annee) {
           transaction: t,
         });
         if (selfOverlapAuto) {
-          if (leaveRules.approval_workflow === 'auto') budget += jours;
+          budget += jours;
           results.still_pending.push({ conge_id: conge.id, date_debut: formatDateFR(conge.date_debut), date_fin: formatDateFR(conge.date_fin), jours, reason: 'overlap' });
           logger.warn(`[try-activate] ${conge.id} — chevauchement avec congé/réservation existant, skippé`);
           await auditConge.skipped(conge, { jours, reason: 'self_overlap', annee: getCongeCompteurAnnee(conge) });
@@ -3526,7 +3524,7 @@ async function tryActivateReservations(utilisateurId, congeTypeId, annee) {
           }
 
           if (capacityExceeded) {
-            if (leaveRules.approval_workflow === 'auto') budget += jours;
+            budget += jours;
             results.still_pending.push({ conge_id: conge.id, date_debut: formatDateFR(conge.date_debut), date_fin: formatDateFR(conge.date_fin), jours, reason: 'capacity' });
             logger.warn(`[try-activate] ${conge.id} — capacité dépassée, skippé`);
             await auditConge.skipped(conge, { jours, reason: 'capacity_exceeded', annee: getCongeCompteurAnnee(conge) });

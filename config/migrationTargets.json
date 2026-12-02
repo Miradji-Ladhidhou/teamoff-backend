@@ -1,5 +1,25 @@
 {
-  "development": [],
-  "test": [],
+  "development": [
+    {
+      "host": "127.0.0.1",
+      "serverAddress": "172.17.0.2/32",
+      "serverPort": "5432",
+      "database": "teamoff_development",
+      "databaseOid": "16386",
+      "cluster": "7714549573048307750",
+      "role": "teamoff_app"
+    }
+  ],
+  "test": [
+    {
+      "host": "127.0.0.1",
+      "serverAddress": "172.17.0.2/32",
+      "serverPort": "5432",
+      "database": "teamoff_test",
+      "databaseOid": "16387",
+      "cluster": "7714549573048307750",
+      "role": "teamoff_app"
+    }
+  ],
   "production": []
 }

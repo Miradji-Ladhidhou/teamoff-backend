@@ -74,7 +74,7 @@ function createBackendLifecycle({ validate, initialize, listen, logger }) {
   return { start, stop, register };
 }
 
-function listenHttp(server, port) {
+function listenHttp(server, port, host) {
   return new Promise((resolve, reject) => {
     const failed = error => {
       server.removeListener('listening', ready);
@@ -86,7 +86,10 @@ function listenHttp(server, port) {
     };
     server.once('error', failed);
     server.once('listening', ready);
-    try { server.listen(port); } catch (error) { failed(error); }
+    try {
+      if (host) server.listen(port, host);
+      else server.listen(port);
+    } catch (error) { failed(error); }
   });
 }
 

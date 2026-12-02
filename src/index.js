@@ -240,7 +240,7 @@ const lifecycle = createBackendLifecycle({
   },
   async listen() {
     const port = process.env.PORT || 5500;
-    await listenHttp(server, port);
+    await listenHttp(server, port, process.env.HOST);
     logger.info(`🚀 Server running on port ${port}`);
   },
 });

@@ -25,11 +25,11 @@ const NEXT_YEAR = dayjs().year() + 1;
 // Factory helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-async function mkEntreprise(label, autoriserReservation = true) {
+async function mkEntreprise(label, autoriserReservation = true, approvalWorkflow = 'auto') {
   return Entreprise.create({
     nom: `ResaSansSolde_${label}_${TS}`,
     politique_conges: {
-      approval_workflow: 'auto',
+      approval_workflow: approvalWorkflow,
       autoriser_reservation_sans_solde: autoriserReservation,
       blocked_days: { exclude_weekends: false, exclude_holidays: false },
     },
@@ -257,6 +257,60 @@ describe('Feature N+1 D — tryActivateReservations solde suffisant pour tout', 
     const c2 = await Conge.findByPk(conge2.id);
     expect(c1.statut).toBe('valide_final');
     expect(c2.statut).toBe('valide_final');
+  });
+});
+
+describe('Réservation — activation automatique avec validation manager', () => {
+  let ent, emp, type, compteur, conge1, conge2;
+
+  beforeAll(async () => {
+    ent = await mkEntreprise('ManagerActivation', true, 'manager_admin');
+    emp = await mkEmploye(ent.id, 'ManagerActivation');
+    type = await mkCongeType(ent.id, 'ManagerActivation');
+    compteur = await mkCompteur(ent.id, emp.id, type.id, NEXT_YEAR, {
+      jours_acquis: 4,
+      jours_reserves: 10,
+    });
+
+    conge1 = await Conge.create({
+      entreprise_id: ent.id, utilisateur_id: emp.id, conge_type_id: type.id,
+      date_debut: `${NEXT_YEAR}-07-01`, date_fin: `${NEXT_YEAR}-07-05`,
+      statut: 'reserve', jours_calcules: 5,
+    });
+    conge2 = await Conge.create({
+      entreprise_id: ent.id, utilisateur_id: emp.id, conge_type_id: type.id,
+      date_debut: `${NEXT_YEAR}-08-03`, date_fin: `${NEXT_YEAR}-08-07`,
+      statut: 'reserve', jours_calcules: 5,
+    });
+  });
+
+  afterAll(async () => {
+    await Conge.destroy({ where: { entreprise_id: ent.id } });
+    await CompteurConges.destroy({ where: { entreprise_id: ent.id } });
+    await Utilisateur.destroy({ where: { entreprise_id: ent.id } });
+    await CongeType.destroy({ where: { entreprise_id: ent.id } });
+    await Entreprise.destroy({ where: { id: ent.id } });
+  });
+
+  it('n’active que les réservations couvertes, dans l’ordre FIFO', async () => {
+    const insufficient = await tryActivateReservations(emp.id, type.id, NEXT_YEAR);
+    expect(insufficient.activated).toHaveLength(0);
+    expect((await Conge.findByPk(conge1.id)).statut).toBe('reserve');
+    expect((await Conge.findByPk(conge2.id)).statut).toBe('reserve');
+
+    compteur.jours_acquis = 5;
+    await compteur.save();
+    const firstCredit = await tryActivateReservations(emp.id, type.id, NEXT_YEAR);
+    expect(firstCredit.activated.map(item => item.conge_id)).toEqual([conge1.id]);
+    expect(firstCredit.still_pending.map(item => item.conge_id)).toEqual([conge2.id]);
+    expect((await Conge.findByPk(conge1.id)).statut).toBe('en_attente_manager');
+    expect((await Conge.findByPk(conge2.id)).statut).toBe('reserve');
+
+    compteur.jours_acquis = 10;
+    await compteur.save();
+    const secondCredit = await tryActivateReservations(emp.id, type.id, NEXT_YEAR);
+    expect(secondCredit.activated.map(item => item.conge_id)).toEqual([conge2.id]);
+    expect((await Conge.findByPk(conge2.id)).statut).toBe('en_attente_manager');
   });
 });
 

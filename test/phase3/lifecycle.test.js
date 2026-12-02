@@ -113,6 +113,9 @@ test('HTTP listen success and failure are handled without a real listener', asyn
   const server = new EventEmitter();
   server.listen = jest.fn(() => server.emit('listening'));
   await listenHttp(server, 5500);
+  expect(server.listen).toHaveBeenCalledWith(5500);
+  await listenHttp(server, 5500, '127.0.0.1');
+  expect(server.listen).toHaveBeenLastCalledWith(5500, '127.0.0.1');
   expect(server.listenerCount('listening')).toBe(0);
   expect(server.listenerCount('error')).toBe(0);
   const error = new Error('address in use');
